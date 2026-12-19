@@ -1,0 +1,60 @@
+# ---- paths ----
+train_dir: dataset/train
+test_dir: dataset/test
+out_dir: results
+
+# ---- file handling ----
+file_glob: "*.csv"
+file_filter: ""              # e.g. "out" if the folders also contain in-degree files (case-insensitive substring)
+scenario_regex: '(\d+)'      # how to read the scenario number from a file name; check the printed mapping!
+                             # if names look like "ctu13_scenario_5_train.csv" use '[Ss]cenario[_-]?(\d+)'
+
+# ---- columns ----
+label_col: null              # null = auto-detect (Label/label/class/target...); otherwise the exact name
+positive_values: null        # values that mean BOTNET, e.g. ["botnet"]. null = auto-guess (check the printout!)
+drop_cols: []                # identifier-like columns you decide to exclude, e.g. ["SrcAddr", "GroupID"]
+suspect_features: ["OutStartTime"]   # features to test for leakage/proxy behaviour in the audit
+
+# ---- experiment settings (used from day 2 on) ----
+seeds: [0, 1, 2, 3, 4]
+val_size: 0.2
+
+# ---- used by 00b_inspect.py ----
+group_col: null              # column that defines a "group" for grouped splits (e.g. "Src-Id" or "SequenceId"); null = try all non-numeric columns
+probe_rows: 1500000          # random sample size for the quick probes (speed); null = use all rows
+
+# ---- used by 00c_prepare.py ----
+time_col: "OutStartTime"              # start time of each activity group (Unix seconds); kept as start_time, not a feature
+addr_col: "Address"                  # host column used for grouped splits and seen/unseen-host flags
+exclude_features: ["OutStartTime", "OutEndTime"]   # absolute-time columns: dropped (they let a model learn WHEN botnet traffic occurs, not what it looks like)
+prepared_dir: data_prepared          # compact Parquet output (upload THIS folder to Kaggle/Colab)
+
+# ---- used by protocol.py / 01_baselines.py (day 2) ----
+val_frac: 0.2                # last 20% of each TRAIN scenario (by start_time) = validation, used only to pick the threshold
+device: cpu                  # "cuda" runs XGBoost on a GPU (Kaggle/Colab). RF / DT / resampling always use the CPU
+models: [dt, rf, xgb, xgb_cw]
+save_probs: true             # save test probabilities for the first seed (lets you redraw PR curves later)
+params:                      # fixed, documented settings (no tuning yet). xgb_cw reuses the xgb settings.
+  xgb:  {n_estimators: 400, max_depth: 8, learning_rate: 0.1, subsample: 0.8, colsample_bytree: 0.8}
+  rf:   {n_estimators: 100, min_samples_leaf: 2, max_samples: 0.25}   # max_samples keeps RF tractable on 5M rows
+  dt:   {max_depth: 20, min_samples_leaf: 2}
+
+# ---- used by 02_shap_rank.py / 03_feature_ablation.py (day 3) ----
+shap_n_per_class: 20000      # SHAP is computed on a class-balanced sample: this many botnet rows + this many normal rows
+feature_ks: [3, 5, 6, 10]    # SHAP top-k feature sets to compare against "all features"
+other_selector_k: 6          # size of the gain-importance and mutual-information comparison sets
+magnet_features: [MeanDiff, MedianDur, StdDiff, SumSrcBytes, MeanSrcBytes, StdSrcBytes]   # MAGNET-Bot's six CTU-13 out-degree features (from your related-work table)
+ablation_models: [xgb, rf]
+ablation_seeds: [0]          # add more seeds only for the final chosen k
+
+# ---- used by samplers.py / 04_resampling.py (day 4) ----
+final_feature_set: shap20    # chosen on validation F1 / PR-AUC (see ablation); used for all resampling experiments
+resample_ratio: 0.10         # botnet rows are raised to 10% of the number of normal rows (training data only)
+resample_k: 5                # neighbours used by ADASYN and the SMOTE-style interpolation
+resample_models: [xgb, rf]
+resample_seeds: [0, 1, 2]
+resample_samplers: [ros, adasyn, radius_smote]
+nn_jobs: -1                  # CPU threads for the neighbour search
+
+# ---- used by 06_make_outputs.py ----
+report_thr: val_prior        # threshold rule shown in figures/tables: default_0.5 | val_prior | val_tuned
